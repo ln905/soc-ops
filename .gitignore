@@ -1,0 +1,15 @@
+# Ignore Environment Variables
+.env
+.env.*
+!.env.example
+
+# Ignore Log Files and Databases
+*.log
+*.sqlite
+data/
+mysql/
+elasticsearch/data/
+
+# OS generated files
+.DS_Store
+Thumbs.db

@@ -1,0 +1,76 @@
+services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.13.0
+    container_name: elasticsearch
+    environment:
+      - node.name=elasticsearch
+      - cluster.name=soc-cluster
+      - discovery.type=single-node
+      # SECURITY: Sensitive credentials and encryption keys are injected via environment variables
+      # This prevents hardcoded plaintext exposures on public repositories
+      - ELASTIC_PASSWORD=${ELASTIC_PASSWORD}
+      - bootstrap.memory_lock=true
+      - xpack.security.enabled=true
+      - xpack.security.http.ssl.enabled=false # SSL disabled for HTTP in lab environment to optimize ingestion overhead
+      - ES_JAVA_OPTS=-Xms4g -Xmx4g # JVM Heap Size locked at 4GB to stabilize memory allocation and prevent OOM crashes
+      - xpack.security.encryptionKey=${ES_ENCRYPTION_KEY}
+      - xpack.encryptedSavedObjects.encryptionKey=${ES_ENCRYPTION_KEY}
+      - xpack.reporting.encryptionKey=${ES_ENCRYPTION_KEY}
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    ports:
+      - "9200:9200"
+    networks:
+      - soc_network
+    restart: always
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.13.0
+    container_name: kibana
+    environment:
+      - SERVER_NAME=kibana
+      # NETWORK: Utilizing Docker internal container DNS resolution instead of external static LAN IPs
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+      - ELASTICSEARCH_USERNAME=kibana_system
+      - ELASTICSEARCH_PASSWORD=${KIBANA_SYSTEM_PASSWORD}
+      - XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY=${KIBANA_ENCRYPTION_KEY}
+    ports:
+      - "5601:5601"
+    depends_on:
+      - elasticsearch # Ensures core data store initialization prior to UI web service availability
+    networks:
+      - soc_network
+    restart: always
+
+  logstash:
+    image: docker.elastic.co/logstash/logstash:8.13.0
+    container_name: soc-logstash
+    volumes:
+      # PORTABILITY: Relative pathing enables immediate deployment flexibility upon repository cloning
+      - ./logstash/pipeline:/usr/share/logstash/pipeline:ro
+    ports:
+      - "5044:5044"
+    environment:
+      LS_JAVA_OPTS: "-Xms512m -Xmx512m"
+      xpack.monitoring.enabled: "false"
+      # MONITORING: Internal DNS routing paired with runtime credentials for secure diagnostic ingestion
+      xpack.monitoring.elasticsearch.hosts: "http://elasticsearch:9200"
+      xpack.monitoring.elasticsearch.username: "elastic"
+      xpack.monitoring.elasticsearch.password: ${ELASTIC_PASSWORD}
+    depends_on:
+      - elasticsearch
+    networks:
+      - soc_network
+    restart: always
+
+volumes:
+  es_data:
+    driver: local # Persistent block storage initialization to prevent telemetry data loss on container teardown
+
+networks:
+  soc_network:
+    driver: bridge # Isolated network bridge to segregate SIEM component communication from external network noise

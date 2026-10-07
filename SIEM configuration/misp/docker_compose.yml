@@ -1,0 +1,63 @@
+# Malware Information Sharing Platform (MISP) Deployment for SOC Lab
+# Author: Nal (SOC Engineer)
+
+version: '3.8'
+
+services:
+  misp-db:
+    image: mariadb:10.4
+    container_name: misp-db
+    environment:
+      - MYSQL_DATABASE=misp
+      - MYSQL_USER=misp
+      # SECURITY: Database credentials externalized to prevent plaintext exposure
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD}
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
+    volumes:
+      - misp_db_data:/var/lib/mysql
+    networks:
+      - misp_network
+    restart: always
+
+  misp-redis:
+    image: redis:7.0
+    container_name: misp-redis
+    networks:
+      - misp_network
+    restart: always
+
+  misp-core:
+    image: coolacid/misp-docker:core-latest
+    container_name: misp-core
+    depends_on:
+      - misp-db
+      - misp-redis
+    environment:
+      - MYSQL_HOST=misp-db
+      - MYSQL_DATABASE=misp
+      - MYSQL_USER=misp
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD}
+      - REDIS_FQDN=misp-redis
+      # ADMINISTRATION: Default admin credentials parameterized for security
+      - MISP_ADMIN_EMAIL=${MISP_ADMIN_EMAIL}
+      - MISP_ADMIN_PASSPHRASE=${MISP_ADMIN_PASSPHRASE}
+      # NETWORK: Base URL must exactly match the accessible IP/Domain (Crucial for UI/API stability)
+      - MISP_BASEURL=${MISP_BASEURL}
+      - CRON_USER_ID=1
+    ports:
+      - "8080:80"
+      - "8443:443"
+    volumes:
+      # PORTABILITY: Relative path mapped as Read-Only (ro) for SSL/TLS certificates security
+      - ./certs:/etc/nginx/certs:ro
+    networks:
+      - misp_network
+    restart: always
+
+volumes:
+  misp_db_data:
+    driver: local
+
+networks:
+  misp_network:
+    driver: bridge # Isolated network bridge for MISP internal components
